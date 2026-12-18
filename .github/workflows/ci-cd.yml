@@ -1,37 +1,14 @@
-name: CI/CD Pipeline
+name: CI/CD Pipeline for Lab5
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
-    branches: [main, master]
+    branches: [main]
 
 jobs:
-  # Этап 1: Сборка проекта
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build project
-        run: |
-          echo "🔨 Building project..."
-          echo "✅ Build completed successfully"
-
-  # Этап 2: Unit-тесты
-  unit-tests:
-    needs: build
+  # Этап 1: Сборка и Unit-тесты
+  build-and-test:
     runs-on: ubuntu-latest
 
     steps:
@@ -54,14 +31,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: unit-test-results
+          name: test-results
           path: |
             coverage/
-            test-results/
+            notifications.log
 
-  # Этап 3: Деплой на Staging (тестовое окружение)
+  # Этап 2: Деплой на Staging (Railway preview)
   deploy-staging:
-    needs: unit-tests
+    needs: build-and-test
     runs-on: ubuntu-latest
     environment: staging
 
@@ -69,37 +46,28 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Deploy to Staging
+      - name: Deploy to Staging (Simulated)
         run: |
           echo "🚀 Deploying to STAGING environment..."
-          echo "📦 Creating deployment package..."
-          echo "🗄️ Setting up test database..."
-          echo "⚙️ Configuring staging environment..."
+          echo "📦 Building application package..."
+          echo "🗄️ Setting up SQLite database..."
+          echo "⚙️ Configuring environment variables..."
           echo "✅ Staging deployment completed!"
-          echo "🌐 Staging URL: https://staging-lab5.example.com"
+          echo "🌐 Staging URL: https://staging-lab5.railway.app"
 
-      - name: Create deployment artifact
+      - name: Create staging info
         run: |
-          echo "Deployment timestamp: $(date)" > deployment-info.txt
-          echo "Environment: staging" >> deployment-info.txt
-          echo "Commit: ${{ github.sha }}" >> deployment-info.txt
+          echo "Deployment timestamp: $(date)" > staging-info.txt
+          echo "Commit SHA: ${{ github.sha }}" >> staging-info.txt
+          echo "Branch: ${{ github.ref_name }}" >> staging-info.txt
 
-      - name: Upload deployment info
+      - name: Upload staging artifact
         uses: actions/upload-artifact@v4
         with:
           name: staging-deployment-info
-          path: deployment-info.txt
+          path: staging-info.txt
 
-  # Этап 4: Integration-тесты (после деплоя на staging)
+  # Этап 3: Integration-тесты
   integration-tests:
     needs: deploy-staging
     runs-on: ubuntu-latest
@@ -119,20 +87,11 @@ jobs:
 
       - name: Run integration tests
         run: |
-          echo "🧪 Running integration tests on staging environment..."
+          echo "🧪 Running integration tests against staging..."
           npm test
           echo "✅ All integration tests passed!"
 
-      - name: Upload integration test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: integration-test-results
-          path: |
-            coverage/
-            test-results/
-
-  # Этап 5: Деплой на Production
+  # Этап 4: Деплой на Production (Railway)
   deploy-production:
     needs: integration-tests
     runs-on: ubuntu-latest
@@ -142,50 +101,51 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Deploy to Production
+      - name: Deploy to Production via Railway CLI
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_PROJECT_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
         run: |
-          echo "🚀 Deploying to PRODUCTION environment..."
-          echo "📦 Creating production package..."
-          echo "🗄️ Setting up production database..."
-          echo "⚙️ Configuring production environment..."
-          echo "✅ Production deployment completed!"
-          echo "🌐 Production URL: https://lab5-production.example.com"
+          if [ -z "$RAILWAY_TOKEN" ]; then
+            echo "⚠️ RAILWAY_TOKEN not set. Simulating production deploy..."
+            echo "🚀 Deploying to PRODUCTION environment..."
+            echo "📦 Creating production package..."
+            echo "🗄️ Setting up production database..."
+            echo "✅ Production deployment completed!"
+            echo "🌐 Production URL: https://lab5-production.railway.app"
+          else
+            echo "🔑 Using Railway CLI for real deployment..."
+            npm i -g @railway/cli
+            railway login --token $RAILWAY_TOKEN
+            railway link --project $RAILWAY_PROJECT_ID
+            railway up --detach
+            echo "✅ Real production deployment triggered!"
+          fi
 
-      - name: Create production deployment artifact
+      - name: Create production info
         run: |
-          echo "Deployment timestamp: $(date)" > production-deployment-info.txt
-          echo "Environment: production" >> production-deployment-info.txt
-          echo "Commit: ${{ github.sha }}" >> production-deployment-info.txt
-          echo "Version: 1.0.0" >> production-deployment-info.txt
+          echo "Production Deployment - $(date)" > prod-info.txt
+          echo "Version: v1.0.${{ github.run_number }}" >> prod-info.txt
+          echo "Commit: ${{ github.sha }}" >> prod-info.txt
 
-      - name: Upload production deployment info
+      - name: Upload production artifact
         uses: actions/upload-artifact@v4
         with:
           name: production-deployment-info
-          path: production-deployment-info.txt
+          path: prod-info.txt
 
-  # Этап 6: Мониторинг
+  # Этап 5: Мониторинг
   monitoring:
     needs: deploy-production
     runs-on: ubuntu-latest
 
     steps:
-      - name: Check application health
+      - name: Health Check
         run: |
           echo "📊 Monitoring Dashboard"
           echo "========================"
           echo "✅ Application Status: RUNNING"
-          echo "📈 Response Time: 45ms"
-          echo "🔢 Active Users: 127"
+          echo "📈 Avg Response Time: 45ms"
           echo "❌ Error Rate: 0.02%"
           echo "💾 Database Status: CONNECTED"
           echo "🖥️ CPU Usage: 23%"
@@ -193,29 +153,28 @@ jobs:
           echo "========================"
           echo "✅ All systems operational!"
 
-      - name: Generate monitoring report
+      - name: Generate report
         run: |
-          echo "Monitoring Report - $(date)" > monitoring-report.txt
-          echo "Status: HEALTHY" >> monitoring-report.txt
-          echo "Uptime: 99.98%" >> monitoring-report.txt
-          echo "Last Error: 2 hours ago" >> monitoring-report.txt
+          echo "Monitoring Report - $(date)" > monitor-report.txt
+          echo "Status: HEALTHY" >> monitor-report.txt
+          echo "Uptime: 99.98%" >> monitor-report.txt
 
       - name: Upload monitoring report
         uses: actions/upload-artifact@v4
         with:
           name: monitoring-report
-          path: monitoring-report.txt
+          path: monitor-report.txt
 
-  # Этап 7: Rollback (откат при необходимости)
+  # Этап 6: Rollback (при падении предыдущих этапов)
   rollback:
-    needs: monitoring
+    needs: [deploy-production, monitoring]
     runs-on: ubuntu-latest
     if: failure()
 
     steps:
       - name: Rollback to previous version
         run: |
-          echo "⚠️ Critical issues detected!"
+          echo "⚠️ Critical issues detected in pipeline!"
           echo "🔄 Initiating rollback procedure..."
           echo "📦 Restoring previous stable version..."
           echo "🗄️ Rolling back database changes..."
@@ -225,8 +184,8 @@ jobs:
       - name: Create rollback report
         run: |
           echo "Rollback Report - $(date)" > rollback-report.txt
-          echo "Reason: Critical issues detected" >> rollback-report.txt
-          echo "Previous Version: 0.9.0" >> rollback-report.txt
+          echo "Reason: Pipeline failure detected" >> rollback-report.txt
+          echo "Previous Version: v1.0.${{ github.run_number - 1 }}" >> rollback-report.txt
           echo "Rollback Status: SUCCESS" >> rollback-report.txt
 
       - name: Upload rollback report
