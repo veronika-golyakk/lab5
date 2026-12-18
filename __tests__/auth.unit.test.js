@@ -12,7 +12,7 @@ describe("Unit Tests: Password Hashing", () => {
 
     // Проверяем, что bcrypt корректно сравнивает пароли
     const isMatch = await bcrypt.compare(password, hashedPassword);
-    expect(isMatch).toBe(false);
+    expect(isMatch).toBe(true);
   });
 
   it("should fail to compare with wrong password", async () => {
